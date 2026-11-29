@@ -1,0 +1,100 @@
+name: Publish Arena Evolution APK
+
+on:
+  repository_dispatch:
+    types: [arena_apk_ready]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID da execução privada que contém o APK"
+        required: true
+        type: string
+      artifact_name:
+        description: "Nome do artefato de APK"
+        required: true
+        default: "Arena-Evolution-12.7-Estabilidade-e-Atualizacao"
+        type: string
+      tag:
+        description: "Tag da Release"
+        required: true
+        default: "v12.7"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve publication parameters
+        id: params
+        env:
+          EVENT_RUN_ID: ${{ github.event.client_payload.run_id }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          EVENT_ARTIFACT: ${{ github.event.client_payload.artifact_name }}
+          INPUT_ARTIFACT: ${{ inputs.artifact_name }}
+          EVENT_TAG: ${{ github.event.client_payload.tag }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          RUN_ID="${EVENT_RUN_ID:-$INPUT_RUN_ID}"
+          ARTIFACT="${EVENT_ARTIFACT:-$INPUT_ARTIFACT}"
+          TAG="${EVENT_TAG:-$INPUT_TAG}"
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::ID da execução inválido."; exit 1; }
+          [[ "$ARTIFACT" == "Arena-Evolution-12.7-Estabilidade-e-Atualizacao" ]] || { echo "::error::Nome de artefato inesperado."; exit 1; }
+          [[ "$TAG" == "v12.7" ]] || { echo "::error::Tag inesperada."; exit 1; }
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download APK artifact from private build repository
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.params.outputs.artifact_name }}
+          path: downloaded
+          repository: joaocanadense69-create/meu-pc-servidor
+          run-id: ${{ steps.params.outputs.run_id }}
+          github-token: ${{ secrets.SOURCE_ARTIFACT_TOKEN }}
+
+      - name: Validate signed APK
+        run: |
+          set -euo pipefail
+          test -s "downloaded/Arena Evolution.apk" || {
+            echo "::error::O APK assinado não foi encontrado no artefato."
+            find downloaded -maxdepth 2 -type f -print
+            exit 1
+          }
+          sha256sum "downloaded/Arena Evolution.apk"
+
+      - name: Create release if it does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.params.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG encontrada; será reutilizada."
+          else
+            gh release create "$TAG" \
+              --target main \
+              --title "Arena Evolution 12.7 — Estabilidade e Atualização" \
+              --notes "Atualização de estabilidade, persistência e atualização interna.\nO APK é distribuído para o atualizador interno do Arena Evolution."
+          fi
+
+      - name: Upload APK using this repository's GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.params.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" "downloaded/Arena Evolution.apk" --clobber
+
+      - name: Verify published asset and digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.params.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq -e '.assets[] | select(.name == "Arena Evolution.apk" and .state == "uploaded") | {name,browser_download_url,digest,size}'
