@@ -12,12 +12,12 @@ on:
       artifact_name:
         description: "Nome do artefato de APK"
         required: true
-        default: "Arena-Evolution-12.7-Estabilidade-e-Atualizacao"
+        default: "Arena-Evolution-12.8-Estabilidade-e-Atualizacao"
         type: string
       tag:
         description: "Tag da Release"
         required: true
-        default: "v12.7"
+        default: "v12.8"
         type: string
 
 permissions:
@@ -42,8 +42,8 @@ jobs:
           ARTIFACT="${EVENT_ARTIFACT:-$INPUT_ARTIFACT}"
           TAG="${EVENT_TAG:-$INPUT_TAG}"
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::ID da execução inválido."; exit 1; }
-          [[ "$ARTIFACT" == "Arena-Evolution-12.7-Estabilidade-e-Atualizacao" ]] || { echo "::error::Nome de artefato inesperado."; exit 1; }
-          [[ "$TAG" == "v12.7" ]] || { echo "::error::Tag inesperada."; exit 1; }
+          [[ "$ARTIFACT" == "Arena-Evolution-12.8-Estabilidade-e-Atualizacao" ]] || { echo "::error::Nome de artefato inesperado."; exit 1; }
+          [[ "$TAG" == "v12.8" ]] || { echo "::error::Tag inesperada."; exit 1; }
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
           echo "artifact_name=$ARTIFACT" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -78,7 +78,7 @@ jobs:
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --target main \
-              --title "Arena Evolution 12.7 — Estabilidade e Atualização" \
+              --title "Arena Evolution 12.8 — Estabilidade e Atualização" \
               --notes "Atualização de estabilidade, persistência e atualização interna.\nO APK é distribuído para o atualizador interno do Arena Evolution."
           fi
 
@@ -90,6 +90,17 @@ jobs:
           set -euo pipefail
           gh release upload "$TAG" "downloaded/Arena Evolution.apk" --clobber --repo "$GITHUB_REPOSITORY"
 
+      - name: Normalize release asset name for legacy 12.7 updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.params.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ASSET_ID="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name == "Arena.Evolution.apk" or .name == "Arena Evolution.apk") | .id' | head -n 1)"
+          test -n "$ASSET_ID" || { echo "::error::APK publicado, mas asset não foi localizado para normalização."; exit 1; }
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" -f name='Arena Evolution.apk' >/dev/null
+          echo "Nome do APK ajustado para compatibilidade com o atualizador da versão 12.7."
+
       - name: Verify published asset and digest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,4 +108,4 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
-            jq -e '.assets[] | select(.name == "Arena Evolution.apk" and .state == "uploaded") | {name,browser_download_url,digest,size}'
+            jq -e '.assets[] | select((.name == "Arena Evolution.apk" or .name == "Arena.Evolution.apk") and .state == "uploaded") | {name,browser_download_url,digest,size}'
