@@ -73,10 +73,10 @@ jobs:
           TAG: ${{ steps.params.outputs.tag }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG encontrada; será reutilizada."
           else
-            gh release create "$TAG" \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --target main \
               --title "Arena Evolution 12.7 — Estabilidade e Atualização" \
               --notes "Atualização de estabilidade, persistência e atualização interna.\nO APK é distribuído para o atualizador interno do Arena Evolution."
@@ -88,7 +88,7 @@ jobs:
           TAG: ${{ steps.params.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release upload "$TAG" "downloaded/Arena Evolution.apk" --clobber
+          gh release upload "$TAG" "downloaded/Arena Evolution.apk" --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Verify published asset and digest
         env:
